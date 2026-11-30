@@ -1,11 +1,60 @@
 # Stretch Mat Tracker
 
-Shows which Makey Makey pads are pressed on a drawing of the mat, tracks holds and
-combinations, plays music, and listens for voice commands.
+Two pages:
+- **`routine.html` — guided routine (for the presentation).** A calm voice walks the user through a
+  ~2-minute, 10-pose stretch over relaxing music, always keeping one foot on the ground end.
+- **`index.html` — tracker.** Shows which pads are pressed, tracks holds and combinations
+  (useful for wiring checks before the demo).
+
+## Guided routine
+Calm music plays from the first second while a recorded voice talks the user through ten poses.
+The mat checks hands and feet for each pose, a ring fills while they hold it, and the music swells
+on a breathing screen at the end. The voice dips the music while it speaks.
+
+**Ground rule:** the end pads are the ground for the Makey Makey, so every pose keeps at least one
+foot on the end the user started on. Start on **either** end — the app detects which one
+(blue/SPACE or brown/W), flips the mat drawing so that end is at the bottom, and swaps every color
+in the instructions to match. If the ground foot comes off, the ring pauses and the voice reminds them.
+
+Pad slots, relative to the person: **A** = their ground end pad, **near left/right** = the squares
+closest to them, **far left/right** = the squares at the other end.
+
+| # | Pose | Needs | From blue end | From brown end | Hold |
+|---|---|---|---|---|---|
+| 1 | Find your ground | A | blue | brown | 6 s |
+| 2 | Crescent lunge, right | A + near right | green | purple | 8 s |
+| 3 | Lunge twist, right | A + near right + near left (hand) | green + red | purple + grey | 8 s |
+| 4 | Triangle, right | A + near right + far right (hand) | green + grey | purple + red | 8 s |
+| 5 | Downward dog | A (both feet) + far left + far right | purple + grey | green + red | 10 s |
+| 6 | Crescent lunge, left | A + near left | red | grey | 8 s |
+| 7 | Lunge twist, left | A + near left + near right (hand) | red + green | grey + purple | 8 s |
+| 8 | Triangle, left | A + near left + far left (hand) | red + purple | grey + green | 8 s |
+| 9 | Tree | A only | blue | brown | 8 s |
+| 10 | Closing breath | A only | blue | brown | 7 s |
+
+A smooth run takes about two minutes. If the pose breaks, the ring pauses (it doesn't reset). If a
+pose isn't found within 40 s it moves on automatically.
+
+Presenter controls: **Enter** start / pause · **N** skip pose · **Esc** restart. With the mic on,
+say "start", "pause", "resume", "skip" or "restart". **Settings** has a quick demo length, voice
+choice (with a sample button), music file, music and voice volume, and the slip filter.
+**Export results** on the final screen saves per-pose timing (time to find the pose, wobbles,
+ground-foot losses) as JSON for your evaluation.
+
+### Voice
+The guide's lines are pre-recorded with Kokoro, an open-source natural-sounding voice, in the
+`voice/` folder. Any line without a
+recording falls back to the browser's built-in voice.
+
+All poses and wording live in the `routine-data` block in `routine.html`. After changing any
+wording, re-record with `python3 tools/make_voice.py` (setup notes at the top of that file);
+only changed lines are re-recorded. You could also replace the mp3s with your own recordings.
+
+Before presenting: run the tracker (`index.html`) once to confirm every pad lights up.
 
 ## Run it
-- Mac: double-click `start-mac.command` (first time: right-click > Open). It opens Chrome at http://localhost:8000.
-- Any computer: run `python3 -m http.server 8000` in this folder, then open http://localhost:8000 in Chrome or Edge.
+- Mac: double-click `start-mac.command` (first time: right-click > Open). It opens the guided routine in Chrome.
+- Any computer: run `python3 -m http.server 8000` in this folder, then open http://localhost:8000/routine.html (or /index.html for the tracker) in Chrome or Edge.
 
 Use localhost, not a double-clicked HTML file, so the microphone permission sticks.
 
