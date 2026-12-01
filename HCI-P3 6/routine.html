@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guided Stretch — Stretch Mat</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #0f1a1c; --panel: #162427; --panel-2: #1e3135; --line: #2b4448;
+    --text: #eef5f3; --muted: #93aaa6; --accent: #8ee6c9; --accent-2: #f6d08b; --bad: #ff9b8f;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: radial-gradient(1200px 700px at 30% 0%, #18302f 0%, var(--bg) 60%); color: var(--text);
+         font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 18px; margin: 0 6px 0 0; font-weight: 600; letter-spacing: .2px; }
+  #clock { font-variant-numeric: tabular-nums; font-size: 18px; font-weight: 600; color: var(--muted); min-width: 52px; }
+  .spacer { flex: 1; }
+  button, select { background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+           padding: 7px 13px; border-radius: 9px; font: inherit; font-size: 14px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: #1f6a55; border-color: #2f9a7a; font-weight: 600; }
+  button:disabled { opacity: .4; cursor: default; }
+  a { color: var(--muted); font-size: 13px; }
+  .mic { font-size: 13px; color: var(--muted); }
+  .mic.on { color: var(--accent); }
+  #nowPlaying { font-size: 13px; color: var(--muted); }
+  #nowPlaying.on { color: var(--accent); }
+
+  #steps { display: flex; gap: 6px; padding: 12px 18px 0; }
+  #steps .s { flex: 1; height: 6px; border-radius: 3px; background: var(--panel-2); position: relative; overflow: hidden; }
+  #steps .s i { position: absolute; inset: 0; width: 0; background: var(--accent); }
+  #steps .s.done i { width: 100%; }
+  #steps .s.skipped i { width: 100%; background: #4d6663; }
+
+  main { display: grid; grid-template-columns: 1fr minmax(260px, 34vh); gap: 22px; padding: 16px 22px 18px;
+         height: calc(100vh - 70px); }
+  .stage { display: grid; grid-template-rows: auto auto 1fr auto; min-height: 0; }
+  .kicker { color: var(--accent); font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; font-size: 14px; }
+  #poseName { font-size: clamp(34px, 6vh, 64px); font-weight: 700; line-height: 1.1; margin: 4px 0 8px; }
+  #poseText { font-size: clamp(18px, 2.7vh, 26px); color: #cfe0dc; max-width: 34em; min-height: 3em; }
+  .visual { display: flex; align-items: center; justify-content: center; gap: 4vw; min-height: 0; }
+  #figure { height: min(30vh, 260px); width: auto; color: #e9f6f2; }
+  #figure path { fill: none; stroke: currentColor; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+  #figure circle { fill: currentColor; }
+  #figure .ground { stroke: #3c5c58; stroke-width: 3; }
+  #figure .groundfoot { fill: none; stroke: var(--accent); stroke-width: 3; opacity: .8; }
+
+  .ring { position: relative; width: min(26vh, 220px); aspect-ratio: 1; }
+  .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring .track { stroke: var(--panel-2); }
+  .ring .bar { stroke: var(--accent); transition: stroke-dashoffset .1s linear, stroke .2s; }
+  .ring.broken .bar { stroke: var(--accent-2); }
+  .ring .num { position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
+               font-size: min(8vh, 64px); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .ring .num small { display: block; font-size: 15px; font-weight: 500; color: var(--muted); margin-top: -6px; }
+
+  #status { font-size: clamp(18px, 2.6vh, 24px); font-weight: 600; min-height: 1.6em; }
+  #status.wait { color: var(--accent-2); }
+  #status.good { color: var(--accent); }
+  #status.ground { color: var(--bad); }
+  #hint { color: var(--muted); font-size: 14px; margin-top: 2px; min-height: 1.4em; }
+
+  aside { display: flex; flex-direction: column; min-height: 0; gap: 10px; }
+  #mat { flex: 1; min-height: 0; width: 100%; height: 100%; }
+  #matBody { transition: transform .6s ease; }
+  .pad .shape { fill: transparent; stroke: transparent; stroke-width: 0; transition: fill .08s, stroke .12s; }
+  .pad.target .shape { stroke: #ffffff; stroke-width: 12; stroke-dasharray: 26 18; animation: march 1s linear infinite; }
+  .pad.on .shape { fill: #fff6a855; stroke: #fffbe0; stroke-width: 14; stroke-dasharray: none; filter: drop-shadow(0 0 22px #fff6a8); }
+  .pad.target.on .shape { fill: #6effc455; stroke: #9bffd9; stroke-width: 16; filter: drop-shadow(0 0 26px #6effc4); }
+  .pad.avoid.on .shape { fill: #ff6b5b44; stroke: var(--bad); stroke-width: 16; filter: drop-shadow(0 0 22px #ff6b5b); }
+  .pad.anchor.missing .shape { stroke: var(--bad); stroke-width: 16; stroke-dasharray: 26 18; animation: march .6s linear infinite; }
+  @keyframes march { to { stroke-dashoffset: -44; } }
+  .lbl { fill: #2d3158; font-weight: 700; text-anchor: middle; pointer-events: none; }
+  #needs { list-style: none; margin: 0; padding: 0; font-size: 15px; }
+  #needs li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+  #needs .sw { width: 14px; height: 14px; border-radius: 3px; border: 1px solid #0007; flex: none; }
+  #needs .ok { color: var(--accent); margin-left: auto; font-weight: 700; }
+  #needs .no { color: var(--muted); margin-left: auto; }
+  #needs .bad { color: var(--bad); margin-left: auto; font-weight: 700; }
+
+  .overlay { position: fixed; inset: 0; display: none; place-items: center; text-align: center; z-index: 10;
+             background: radial-gradient(900px 600px at 50% 40%, #1b3a37 0%, #0b1416 75%); }
+  .overlay.show { display: grid; }
+  .overlay h2 { font-size: clamp(38px, 7vh, 72px); margin: 0 0 10px; font-weight: 700; }
+  .overlay p { font-size: clamp(18px, 2.6vh, 24px); color: #cfe0dc; margin: 6px auto; max-width: 32em; }
+  .overlay .row { display: flex; gap: 12px; justify-content: center; margin-top: 24px; flex-wrap: wrap; }
+  .overlay button { font-size: 18px; padding: 12px 22px; }
+  .small { font-size: 14px !important; color: var(--muted) !important; }
+  kbd { background: var(--panel-2); border: 1px solid var(--line); padding: 1px 7px; border-radius: 5px; font-size: 13px; }
+
+  #finish { background: radial-gradient(900px 650px at 50% 45%, #24504aee 0%, #0c1a1cf2 70%); overflow: hidden; }
+  .breath { width: min(34vh, 300px); aspect-ratio: 1; border-radius: 50%; margin: 0 auto 26px; display: grid; place-items: center;
+            background: radial-gradient(circle at 50% 45%, #b9f5e1 0%, #5fc6a6 45%, #2a7f6a 100%);
+            box-shadow: 0 0 80px #6fe0be66; animation: breathe 10s ease-in-out infinite; color: #0d2a24; font-size: 22px; font-weight: 600; }
+  @keyframes breathe { 0%, 100% { transform: scale(.72); } 40% { transform: scale(1); } 50% { transform: scale(1); } }
+  .stats { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin-top: 18px; }
+  .stat { background: #ffffff10; border: 1px solid #ffffff1c; border-radius: 12px; padding: 10px 16px; min-width: 130px; }
+  .stat b { display: block; font-size: 26px; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .float { position: absolute; border-radius: 50%; background: #a8f0d822; filter: blur(1px); animation: rise linear infinite; }
+  @keyframes rise { from { transform: translateY(110vh); } to { transform: translateY(-20vh); } }
+
+  #settings { position: fixed; right: 18px; top: 58px; width: 340px; background: var(--panel); border: 1px solid var(--line);
+              border-radius: 12px; padding: 14px 16px; display: none; z-index: 20; box-shadow: 0 10px 40px #0008; max-height: calc(100vh - 80px); overflow: auto; }
+  #settings.show { display: block; }
+  #settings label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  #settings select, #settings input[type=file] { width: 100%; }
+  #settings input[type=range] { width: 100%; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Guided Stretch</h1>
+  <span id="clock">0:00</span>
+  <span id="timeLeft" class="mic"></span>
+  <button id="btnStart" class="primary">Start routine</button>
+  <button id="btnPause" disabled>Pause</button>
+  <button id="btnSkip" disabled>Skip pose</button>
+  <button id="btnRestart">Restart</button>
+  <span class="spacer"></span>
+  <span id="nowPlaying">♪ music off</span>
+  <span id="micStatus" class="mic">Mic off</span>
+  <button id="btnMic">Enable mic</button>
+  <button id="btnFull" title="Full screen">⛶</button>
+  <button id="btnSettings">Settings</button>
+  <a href="index.html">Tracker view</a>
+</header>
+<div id="steps"></div>
+
+<main>
+  <section class="stage">
+    <div class="kicker" id="kicker">Ready</div>
+    <div>
+      <div id="poseName">Two-minute stretch</div>
+      <div id="poseText">Stand on the zone at either end of the mat — keep a foot there the whole time.</div>
+    </div>
+    <div class="visual">
+      <svg id="figure" viewBox="0 0 240 160" aria-hidden="true"></svg>
+      <div class="ring" id="ring">
+        <svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="52" fill="none" stroke-width="10"/>
+          <circle class="bar" id="ringBar" cx="60" cy="60" r="52" fill="none" stroke-width="10" stroke-linecap="round"
+                  stroke-dasharray="326.7" stroke-dashoffset="326.7"/></svg>
+        <div class="num"><div><span id="ringNum">–</span><small id="ringSub">seconds</small></div></div>
+      </div>
+    </div>
+    <div>
+      <div id="status"></div>
+      <div id="hint"></div>
+    </div>
+  </section>
+
+  <aside>
+    <!-- The mat artwork (mat.png) with invisible pad outlines on top that light up. It rotates so
+         the person's starting end is always at the bottom. Pad positions match mat.png. -->
+    <svg id="mat" viewBox="0 0 960 2560" role="img" aria-label="Yoga mat with pads">
+      <g id="matBody">
+        <image href="mat.png" x="0" y="0" width="960" height="2560"/>
+        <g class="pad" data-pad="w"><rect class="shape" x="40" y="99" width="880" height="122" rx="6"/></g>
+        <g class="pad" data-pad="up"><rect class="shape" x="80" y="410" width="200" height="200" rx="6"/><rect class="shape" x="80" y="810" width="200" height="200" rx="6"/></g>
+        <g class="pad" data-pad="down"><rect class="shape" x="680" y="410" width="200" height="200" rx="6"/><rect class="shape" x="680" y="810" width="200" height="200" rx="6"/></g>
+        <g class="pad" data-pad="right"><rect class="shape" x="80" y="1550" width="200" height="200" rx="6"/><rect class="shape" x="80" y="1950" width="200" height="200" rx="6"/></g>
+        <g class="pad" data-pad="left"><rect class="shape" x="680" y="1550" width="200" height="200" rx="6"/><rect class="shape" x="680" y="1950" width="200" height="200" rx="6"/></g>
+        <g class="pad" data-pad="space"><rect class="shape" x="40" y="2339" width="880" height="122" rx="6"/></g>
+      </g>
+      <!-- Labels sit outside the rotating group so they always read upright. -->
+      <text class="lbl" id="lblFar"  x="480" y="180"  font-size="58">top end zone</text>
+      <text class="lbl" id="lblNear" x="480" y="2421" font-size="58">bottom end zone</text>
+      <text id="lblRight" x="480" y="2225" font-size="46" fill="#e9eef7" text-anchor="middle">start at either end zone</text>
+    </svg>
+    <ul id="needs"></ul>
+  </aside>
+</main>
+
+<div class="overlay show" id="welcome">
+  <div>
+    <h2 id="welcomeTitle">Two-minute guided stretch</h2>
+    <p id="welcomeLead" style="display:none"></p>
+    <p class="explain">Stand on the zone at <b>either end</b> of the mat. Be sure to keep at least one foot on that <b>end zone</b> the whole time, or the mat can't feel you.</p>
+    <p class="explain">Calm music plays as a voice guides you through ten poses. Each color has two squares at different distances — touch whichever one fits your reach. Hold each pose until the ring fills. The whole break is capped at two and a half minutes.</p>
+    <p><b>Step onto an end zone to begin.</b></p>
+    <div class="row">
+      <button class="primary" id="btnBegin">Begin</button>
+      <button id="btnMic2">Enable mic for voice commands</button>
+    </div>
+    <p class="small" style="margin-top:22px">Presenter keys: <kbd>Enter</kbd> start / pause · <kbd>N</kbd> skip pose · <kbd>Esc</kbd> restart · Voice: “start”, “pause”, “resume”, “skip”, “restart”</p>
+  </div>
+</div>
+
+<div class="overlay" id="finish">
+  <div style="position:relative; z-index:1">
+    <div class="breath" id="breathTxt">breathe in</div>
+    <h2>Congratulations!</h2>
+    <p id="finishText">You completed your stretch break. Head back to your computer, or keep stretching on your own.</p>
+    <div class="stats" id="finishStats"></div>
+    <div class="row">
+      <button id="btnBackToWork" class="primary" style="display:none">Back to work</button>
+      <button id="btnAgain">Do it again</button>
+      <button id="btnExport">Export results</button>
+      <button id="btnMusicStop">Fade out music</button>
+    </div>
+  </div>
+</div>
+
+<div id="settings">
+  <b>Settings</b>
+  <label>Routine length</label>
+  <select id="lengthSel">
+    <option value="0.5">Quick demo (~1¼ min)</option>
+    <option value="1" selected>Standard (~2 min)</option>
+    <option value="1.5">Long (~2½ min)</option>
+  </select>
+  <label>Guide voice</label>
+  <select id="voiceSel"></select>
+  <div class="small" id="voiceNote" style="margin-top:4px"></div>
+  <button id="btnTestVoice" style="margin-top:6px">Play a sample</button>
+  <label>Music (default: music.mp3 in this folder)</label>
+  <input type="file" id="songFile" accept="audio/*">
+  <div class="small" id="songName" style="margin-top:4px">Looking for music.mp3…</div>
+  <label>Music volume</label>
+  <input type="range" id="volume" min="0" max="1" step="0.01" value="0.6">
+  <label>Voice volume</label>
+  <input type="range" id="voiceVol" min="0" max="1" step="0.01" value="1">
+  <label>Slip filter: ignore pad breaks shorter than <span id="filterVal">200</span> ms</label>
+  <input type="range" id="filterMs" min="0" max="600" step="25" value="200">
+  <label><input type="checkbox" id="autoSkip" checked> Auto-skip a pose if it isn't found within 40 s</label>
+</div>
+
+<!--
+  THE ROUTINE. Single source of truth for poses and everything the voice says.
+  tools/make_voice.py reads this block to pre-record the voice clips, so after
+  editing any wording, re-run:  python3 tools/make_voice.py
+  (Lines without a matching clip fall back to the browser's built-in voice.)
+
+  Pad slots are relative to the person, so the routine works from either end:
+    A  = the end pad they're standing on (their ground)
+    nL / nR = the near squares on their left / right (front foot or hand)
+    fL / fR = the far squares on their left / right (hands)
+  Each color is a pair of squares at two heights wired to one input, so either square counts.
+  {A} {nL} {nR} {fL} {fR} in text are replaced by that side's color name.
+  Every pose needs A, so one foot always stays on the ground end.
+
+  timing: the whole break is capped at limitSeconds. At wrapUpAtSeconds, if the
+  person hasn't reached the last pose yet, the guide skips ahead to it.
+-->
+<script type="application/json" id="routine-data">
+{
+  "sides": {
+    "space": {
+      "pads": {
+        "A": "space",
+        "nL": "right",
+        "nR": "left",
+        "fL": "up",
+        "fR": "down"
+      },
+      "names": {
+        "A": "bottom",
+        "nL": "peach",
+        "nR": "green",
+        "fL": "pink",
+        "fR": "coral"
+      }
+    },
+    "w": {
+      "pads": {
+        "A": "w",
+        "nL": "down",
+        "nR": "up",
+        "fL": "left",
+        "fR": "right"
+      },
+      "names": {
+        "A": "top",
+        "nL": "coral",
+        "nR": "pink",
+        "fL": "green",
+        "fR": "peach"
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "Find the end zone",
+      "fig": "mountain",
+      "need": [
+        "A"
+      ],
+      "off": [],
+      "hold": 6,
+      "say": "Welcome. Step onto the zone at either end of the mat. Be sure to keep at least one foot on that end zone the whole time. Let your shoulders soften, and breathe.",
+      "text": "Stand on the zone at either end of the mat. Keep a foot there the whole time.",
+      "cue": "Step onto the zone at either end of the mat."
+    },
+    {
+      "name": "Crescent lunge — right",
+      "fig": "lunge",
+      "need": [
+        "A",
+        "nR"
+      ],
+      "off": [
+        "nL",
+        "fL",
+        "fR"
+      ],
+      "hold": 8,
+      "say": "Keep your left foot on the end zone. Step your right foot forward onto either {nR} square... and float your arms up overhead.",
+      "text": "Left foot on the end zone. Right foot forward on {nR}. Arms up.",
+      "cue": "Left foot on the end zone... right foot on {nR}."
+    },
+    {
+      "name": "Lunge twist — right",
+      "fig": "twist",
+      "need": [
+        "A",
+        "nR",
+        "nL"
+      ],
+      "off": [],
+      "hold": 8,
+      "say": "Lower your left hand down to either {nL} square. Open your chest... and reach your right arm up to the sky.",
+      "text": "Left hand down on {nL}. Right arm reaches up. Breathe into the twist.",
+      "cue": "Left hand down on {nL}."
+    },
+    {
+      "name": "Triangle — right",
+      "fig": "triangle",
+      "need": [
+        "A",
+        "nR",
+        "fR"
+      ],
+      "off": [
+        "nL",
+        "fL"
+      ],
+      "hold": 8,
+      "say": "Straighten your front leg. Reach your right hand forward and down to either {fR} square... and lift your left arm high. Triangle pose.",
+      "text": "Front leg straight. Right hand reaches to {fR}. Left arm up.",
+      "cue": "Right hand on {fR}... front foot stays on {nR}."
+    },
+    {
+      "name": "Downward dog",
+      "fig": "dog",
+      "need": [
+        "A",
+        "fL",
+        "fR"
+      ],
+      "off": [
+        "nL",
+        "nR"
+      ],
+      "hold": 10,
+      "say": "Step your right foot back to the end zone. Walk both hands out to the {fL} and {fR} squares... and lift your hips. Downward dog.",
+      "text": "Both feet on the end zone. Hands on {fL} and {fR}. Hips high.",
+      "cue": "Both feet on the end zone... hands on {fL} and {fR}."
+    },
+    {
+      "name": "Crescent lunge — left",
+      "fig": "lunge",
+      "need": [
+        "A",
+        "nL"
+      ],
+      "off": [
+        "nR",
+        "fL",
+        "fR"
+      ],
+      "hold": 8,
+      "say": "Come up slowly. Keep your right foot on the end zone, and step your left foot forward onto either {nL} square. Arms float up.",
+      "text": "Right foot on the end zone. Left foot forward on {nL}. Arms up.",
+      "cue": "Right foot on the end zone... left foot on {nL}."
+    },
+    {
+      "name": "Lunge twist — left",
+      "fig": "twist",
+      "need": [
+        "A",
+        "nL",
+        "nR"
+      ],
+      "off": [],
+      "hold": 8,
+      "say": "Lower your right hand to either {nR} square... and reach your left arm up. Breathe into the twist.",
+      "text": "Right hand down on {nR}. Left arm reaches up.",
+      "cue": "Right hand down on {nR}."
+    },
+    {
+      "name": "Triangle — left",
+      "fig": "triangle",
+      "need": [
+        "A",
+        "nL",
+        "fL"
+      ],
+      "off": [
+        "nR",
+        "fR"
+      ],
+      "hold": 8,
+      "say": "Straighten your front leg. Reach your left hand forward to either {fL} square... and your right arm up. Triangle.",
+      "text": "Front leg straight. Left hand reaches to {fL}. Right arm up.",
+      "cue": "Left hand on {fL}... front foot stays on {nL}."
+    },
+    {
+      "name": "Tree",
+      "fig": "tree",
+      "need": [
+        "A"
+      ],
+      "off": [
+        "nL",
+        "nR",
+        "fL",
+        "fR"
+      ],
+      "hold": 8,
+      "say": "Step back onto the end zone. Balance on one foot, rest the other against your leg... and bring your hands to your heart. Tree pose.",
+      "text": "Balance on the end zone. Other foot against your leg. Hands to heart.",
+      "cue": "Come back to the end zone... balance on one foot."
+    },
+    {
+      "name": "Closing breath",
+      "fig": "prayer",
+      "need": [
+        "A"
+      ],
+      "off": [
+        "nL",
+        "nR",
+        "fL",
+        "fR"
+      ],
+      "hold": 7,
+      "say": "Lower your foot. Close your eyes... and take one long, slow breath in... and let it go.",
+      "text": "Both feet on the end zone. Eyes closed. One long, slow breath.",
+      "cue": "Both feet on the end zone."
+    }
+  ],
+  "timing": {
+    "limitSeconds": 150,
+    "wrapUpAtSeconds": 125
+  },
+  "praise": [
+    "Lovely.",
+    "Good.",
+    "Great.",
+    "Nice and steady.",
+    "Well done.",
+    "That's it."
+  ],
+  "holdCues": [
+    "Hold here... and breathe.",
+    "Stay with it.",
+    "Breathe slowly.",
+    "Nice. Hold it."
+  ],
+  "lines": {
+    "ground": "Be sure to keep your feet on the zone at the end of the mat.",
+    "backIn": "Good... come back into it.",
+    "moveOn": "Let's move on.",
+    "resume": "Let's continue.",
+    "wrapUp": "We're nearly out of time... so step back onto the end zone for one last breath.",
+    "finish": "Congratulations on completing your stretch break. You may now get back to your computer... or continue stretching on your own.",
+    "sample": "Hi. I'll be guiding you through your stretch today. Breathe in... and out."
+  }
+}
+</script>
+<script src="voice/manifest.js"></script>
+<script src="routine.js"></script>
+</body>
+</html>
