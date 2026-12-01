@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stretch Mat Tracker</title>
+<style>
+  :root {
+    --bg: #12161d; --panel: #1b212b; --panel-2: #232b37; --line: #2f3946;
+    --text: #e9edf2; --muted: #9aa6b4; --accent: #7fe3c6; --warn: #ffcf6e; --bad: #ff8a80;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+           padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 18px; margin: 0 8px 0 0; font-weight: 600; }
+  .pill { padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 13px; background: var(--panel-2); }
+  .pill.running { background: #1f5f4c; color: #c9fff0; }
+  .pill.paused  { background: #6b5320; color: #ffe9b5; }
+  .pill.ended   { background: #3b3f6b; color: #dfe2ff; }
+  #clock { font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 600; min-width: 70px; }
+  button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+           padding: 6px 12px; border-radius: 8px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: #1f5f4c; border-color: #2b8a6d; }
+  button:disabled { opacity: .45; cursor: default; }
+  main { display: grid; grid-template-columns: minmax(280px, 420px) 1fr; gap: 16px; padding: 16px; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .mat-wrap { position: sticky; top: 16px; align-self: start; }
+  #mat { width: 100%; height: auto; max-height: calc(100vh - 110px); display: block; margin: 0 auto; }
+  .pad .shape { fill: transparent; stroke: transparent; transition: fill .08s, stroke .08s; }
+  .pad.on .shape { fill: #fff6a866; stroke: #fffbe0; stroke-width: 14; filter: drop-shadow(0 0 22px #fff6a8); }
+  .lbl { fill: #fff; font-weight: 600; text-anchor: middle; pointer-events: none; opacity: .85; }
+  .lbl.dark { fill: #2d3158; }
+  .badge { font-size: 34px; font-weight: 700; fill: #2d3158; font-variant-numeric: tabular-nums; }
+  .badge.light { fill: #fff; }
+  #matCombo { font-size: 72px; font-weight: 700; fill: #fff; text-anchor: middle; paint-order: stroke; stroke: #3e4466; stroke-width: 14px; }
+  #matSide { font-size: 32px; fill: #e9eef7; text-anchor: middle; paint-order: stroke; stroke: #3e4466; stroke-width: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-content: start; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 10px; font-weight: 600; }
+  .card.wide { grid-column: 1 / -1; }
+  .muted { color: var(--muted); }
+  .big { font-size: 28px; font-weight: 700; min-height: 40px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; border: 1px solid #0006; }
+  .ok { color: var(--accent); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  #log { max-height: 260px; overflow: auto; font: 12.5px/1.6 ui-monospace, Menlo, monospace; }
+  #log div { border-bottom: 1px dashed #2a3340; padding: 1px 0; }
+  #log .t { color: var(--muted); margin-right: 8px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+  input[type=number] { width: 80px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
+  input[type=range] { flex: 1; min-width: 120px; }
+  .heard { font-style: italic; color: var(--muted); min-height: 21px; }
+  code, kbd { background: var(--panel-2); padding: 1px 6px; border-radius: 4px; font-size: 12.5px; }
+  #summary { display: none; border-color: #3b3f6b; }
+  #summary.show { display: block; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .stat { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; }
+  .stat b { display: block; font-size: 20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Stretch Mat Tracker</h1>
+  <span id="statePill" class="pill">Waiting — say “start”</span>
+  <span id="clock">0:00</span>
+  <button id="btnStart" class="primary">Start</button>
+  <button id="btnPause">Pause</button>
+  <button id="btnStop">Stop</button>
+  <button id="btnReset">Reset</button>
+  <span class="muted" style="margin-left:auto">Enter = start / pause</span>
+  <a href="routine.html" style="color:var(--accent)">Guided routine →</a>
+</header>
+
+<main>
+  <section class="mat-wrap">
+    <!-- The mat artwork (mat.png) with pad outlines on top that light up. Positions match mat.png. -->
+    <svg id="mat" viewBox="0 0 960 2560" role="img" aria-label="Yoga mat with pads">
+      <image href="mat.png" x="0" y="0" width="960" height="2560"/>
+      <g class="pad" data-pad="w"><rect class="shape" x="40" y="99" width="880" height="122" rx="6"/><text class="lbl dark" x="480" y="188" font-size="80">W</text><text class="badge" data-badge="w" x="896" y="176" text-anchor="end"></text></g>
+      <g class="pad" data-pad="up"><rect class="shape" x="80" y="410" width="200" height="200" rx="6"/><rect class="shape" x="80" y="810" width="200" height="200" rx="6"/><text class="lbl" x="180" y="542" font-size="96">↑</text><text class="lbl" x="180" y="942" font-size="96">↑</text><text class="badge light" data-badge="up" x="298" y="722"></text></g>
+      <g class="pad" data-pad="down"><rect class="shape" x="680" y="410" width="200" height="200" rx="6"/><rect class="shape" x="680" y="810" width="200" height="200" rx="6"/><text class="lbl" x="780" y="542" font-size="96">↓</text><text class="lbl" x="780" y="942" font-size="96">↓</text><text class="badge light" data-badge="down" x="662" y="722" text-anchor="end"></text></g>
+      <g class="pad" data-pad="right"><rect class="shape" x="80" y="1550" width="200" height="200" rx="6"/><rect class="shape" x="80" y="1950" width="200" height="200" rx="6"/><text class="lbl" x="180" y="1682" font-size="96">→</text><text class="lbl" x="180" y="2082" font-size="96">→</text><text class="badge light" data-badge="right" x="298" y="1862"></text></g>
+      <g class="pad" data-pad="left"><rect class="shape" x="680" y="1550" width="200" height="200" rx="6"/><rect class="shape" x="680" y="1950" width="200" height="200" rx="6"/><text class="lbl" x="780" y="1682" font-size="96">←</text><text class="lbl" x="780" y="2082" font-size="96">←</text><text class="badge light" data-badge="left" x="662" y="1862" text-anchor="end"></text></g>
+      <g class="pad" data-pad="space"><rect class="shape" x="40" y="2339" width="880" height="122" rx="6"/><text class="lbl dark" x="480" y="2428" font-size="80">SPACE</text><text class="badge" data-badge="space" x="896" y="2416" text-anchor="end"></text></g>
+      <text id="matCombo" x="480" y="1150"></text>
+      <text id="matSide" x="480" y="1220"></text>
+    </svg>
+  </section>
+
+  <section class="grid">
+    <div class="card wide" id="summary">
+      <h2>Session summary</h2>
+      <div class="stats" id="summaryStats"></div>
+      <div id="summaryCombos" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Pressed right now</h2>
+      <div class="big" id="nowCombo">Nothing pressed</div>
+      <div class="muted" id="nowSide">Standing side: not detected yet</div>
+    </div>
+
+    <div class="card">
+      <h2>Voice control</h2>
+      <div class="row">
+        <button id="btnVoice" class="primary">Enable microphone</button>
+        <span id="voiceStatus" class="muted">Off</span>
+      </div>
+      <div class="heard" id="heard"></div>
+      <div class="muted">Say <code>start</code>, <code>pause</code>, <code>resume</code>, <code>stop</code> or <code>reset</code>.</div>
+    </div>
+
+    <div class="card">
+      <h2>Music</h2>
+      <div class="row"><span id="songName" class="muted">Looking for music.mp3…</span></div>
+      <div class="row">
+        <input type="file" id="songFile" accept="audio/*">
+      </div>
+      <div class="row">
+        <span class="muted">Volume</span>
+        <input type="range" id="volume" min="0" max="1" step="0.01" value="0.7">
+        <label><input type="checkbox" id="loop" checked> Loop</label>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Settings</h2>
+      <div class="row"><span style="flex:1">Slip filter (ignore breaks shorter than)</span><input type="number" id="filterMs" min="0" max="2000" step="10" value="150"> ms</div>
+      <div class="row"><span style="flex:1">Count a combo once it is held at least</span><input type="number" id="minComboMs" min="0" max="5000" step="50" value="300"> ms</div>
+      <div class="row">
+        <button id="btnJson">Export JSON</button>
+        <button id="btnCsv">Export CSV</button>
+      </div>
+    </div>
+
+    <div class="card wide">
+      <h2>Pads (wiring check and tracking)</h2>
+      <table>
+        <thead><tr><th>Pad</th><th>Key</th><th>Wiring</th><th>Presses</th><th>Total held</th><th>Longest hold</th><th>Slips</th><th>Now</th></tr></thead>
+        <tbody id="padTable"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Combinations held</h2>
+      <table>
+        <thead><tr><th>Keys</th><th>Times</th><th>Total</th><th>Longest</th></tr></thead>
+        <tbody id="comboTable"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Event log</h2>
+      <div id="log"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+// ---------------------------------------------------------------------------
+// Pad configuration. Each pad is one Makey Makey input. The paired squares on
+// the mat share one input, so they light up together. To split a pair later,
+// give each square its own entry and its own key (A, S, D, F, G are free).
+// ---------------------------------------------------------------------------
+const PADS = [
+  { id: 'w',     code: 'KeyW',       label: 'W',     name: 'W top end zone', color: '#c9ccd3', key: 'W' },
+  { id: 'up',    code: 'ArrowUp',    label: '↑',     name: 'Pink ↑ (both)',     color: '#c56aa0', key: 'Up arrow' },
+  { id: 'down',  code: 'ArrowDown',  label: '↓',     name: 'Coral ↓ (both)',    color: '#ec8877', key: 'Down arrow' },
+  { id: 'right', code: 'ArrowRight', label: '→',     name: 'Peach → (both)',    color: '#f6be96', key: 'Right arrow' },
+  { id: 'left',  code: 'ArrowLeft',  label: '←',     name: 'Green ← (both)',    color: '#96dcb0', key: 'Left arrow' },
+  { id: 'space', code: 'Space',      label: 'SPACE', name: 'SPACE bottom end zone', color: '#c9ccd3', key: 'Space' },
+];
+const BY_CODE = Object.fromEntries(PADS.map(p => [p.code, p]));
+const BY_ID = Object.fromEntries(PADS.map(p => [p.id, p]));
+
+const $ = s => document.querySelector(s);
+const now = () => performance.now();
+const fmt = ms => (ms / 1000).toFixed(1) + 's';
+const clock = ms => { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+
+let filterMs = 150, minComboMs = 300;
+
+// Live input state
+const raw = new Map();            // pads physically touched now: id -> time touched
+const held = new Set();           // pads held after the slip filter
+const holdSince = new Map();      // id -> time the filtered hold began
+const pendingRelease = new Map(); // id -> { at, timer } while waiting out the slip filter
+const seen = new Set();           // pads touched at least once (wiring check)
+let side = null;                  // 'W end' or 'SPACE end'
+
+// Session state
+let state = 'idle', t0 = 0, pausedTotal = 0, pausedAt = 0;
+let stats, combos, events, comboKey = '', comboStart = 0, startSide = null;
+
+function sessionMs(t = now()) {
+  if (state === 'idle') return 0;
+  if (state === 'running') return t - t0 - pausedTotal;
+  return pausedAt - t0 - pausedTotal;
+}
+
+function resetData() {
+  stats = Object.fromEntries(PADS.map(p => [p.id, { presses: 0, total: 0, longest: 0, slips: 0, holdStart: null }]));
+  combos = new Map();
+  events = [];
+  comboKey = ''; comboStart = 0; startSide = null;
+  $('#log').innerHTML = '';
+  renderTables();
+}
+
+function log(text, t = now()) {
+  const ms = sessionMs(t);
+  events.push({ ms: Math.round(ms), text });
+  const div = document.createElement('div');
+  div.innerHTML = `<span class="t">${clock(ms)}.${String(Math.floor(ms % 1000 / 100))}</span>`;
+  div.appendChild(document.createTextNode(text));
+  $('#log').prepend(div);
+}
+
+const comboOf = set => PADS.filter(p => set.has(p.id)).map(p => p.label).join(' + ');
+
+// ---------------------------------------------------------------------------
+// Input handling with a slip filter: a release shorter than filterMs is
+// treated as still holding and counted as a "slip" (steadiness stat).
+// ---------------------------------------------------------------------------
+function physDown(pad) {
+  const t = now();
+  raw.set(pad.id, t);
+  seen.add(pad.id);
+  renderLive();
+  const pr = pendingRelease.get(pad.id);
+  if (pr) {
+    clearTimeout(pr.timer);
+    pendingRelease.delete(pad.id);
+    if (state === 'running') {
+      stats[pad.id].slips++;
+      log(`${pad.name}: slip of ${Math.round(t - pr.at)} ms, still counted as held`, t);
+    }
+    return;
+  }
+  held.add(pad.id);
+  holdStart(pad, t);
+}
+
+function physUp(pad) {
+  const t = now();
+  raw.delete(pad.id);
+  renderLive();
+  if (!held.has(pad.id) || pendingRelease.has(pad.id)) return;
+  const finish = () => { pendingRelease.delete(pad.id); held.delete(pad.id); holdEnd(pad, t); };
+  if (filterMs <= 0) finish();
+  else pendingRelease.set(pad.id, { at: t, timer: setTimeout(finish, filterMs) });
+}
+
+function holdStart(pad, t) {
+  holdSince.set(pad.id, t);
+  if (pad.id === 'w' || pad.id === 'space') {
+    side = pad.id === 'w' ? 'W end' : 'SPACE end';
+    if (state === 'running' && !startSide) startSide = side;
+  }
+  if (state === 'running') {
+    const s = stats[pad.id];
+    s.presses++; s.holdStart = t;
+    log(`${pad.name} pressed`, t);
+    comboChanged(t);
+  }
+  renderLive();
+}
+
+function holdEnd(pad, t) {
+  holdSince.delete(pad.id);
+  if (state === 'running') {
+    const s = stats[pad.id];
+    if (s.holdStart != null) {
+      const d = t - s.holdStart;
+      s.total += d; s.longest = Math.max(s.longest, d); s.holdStart = null;
+      log(`${pad.name} released after ${fmt(d)}`, t);
+    }
+    comboChanged(t);
+  }
+  renderLive();
+}
+
+function closeCombo(t) {
+  if (comboKey) {
+    const d = t - comboStart;
+    if (d >= minComboMs) {
+      const c = combos.get(comboKey) || { count: 0, total: 0, longest: 0 };
+      c.count++; c.total += d; c.longest = Math.max(c.longest, d);
+      combos.set(comboKey, c);
+      if (comboKey.includes('+')) log(`Combo ${comboKey} held ${fmt(d)}`, t);
+    }
+  }
+  comboKey = '';
+}
+
+function comboChanged(t) {
+  if (state !== 'running') return;
+  closeCombo(t);
+  comboKey = comboOf(held);
+  comboStart = t;
+}
+
+// Close the current hold segment for every held pad (used by pause and stop).
+function finalizeHolds(t) {
+  for (const id of held) {
+    const s = stats[id];
+    if (s.holdStart != null) {
+      const d = t - s.holdStart;
+      s.total += d; s.longest = Math.max(s.longest, d); s.holdStart = null;
+    }
+  }
+  closeCombo(t);
+}
+
+addEventListener('keydown', e => {
+  const pad = BY_CODE[e.code];
+  if (!pad) {
+    if (e.code === 'Enter' && !e.target.closest('button, input')) {
+      e.preventDefault();
+      state === 'running' ? pauseSession() : startSession();
+    }
+    return;
+  }
+  e.preventDefault();          // stop arrows / space from scrolling or clicking buttons
+  // Held pads keep sending repeat events, so a pad pressed before this window had focus still counts.
+  if (!raw.has(pad.id)) physDown(pad);
+  // Stepping onto either end zone (W or SPACE) starts the session timer.
+  if ((pad.id === 'w' || pad.id === 'space') && state !== 'running' && state !== 'paused') startSession();
+});
+addEventListener('keyup', e => {
+  const pad = BY_CODE[e.code];
+  if (!pad) return;
+  e.preventDefault();
+  physUp(pad);
+});
+// If the window loses focus, keyup events never arrive, so release everything.
+addEventListener('blur', () => { for (const id of [...raw.keys()]) physUp(BY_ID[id]); });
+
+// ---------------------------------------------------------------------------
+// Session control
+// ---------------------------------------------------------------------------
+function startSession() {
+  if (state === 'running') return;
+  if (state === 'paused') return resumeSession();
+  resetData();
+  $('#summary').classList.remove('show');
+  state = 'running'; t0 = now(); pausedTotal = 0;
+  for (const id of held) { stats[id].presses++; stats[id].holdStart = t0; }
+  comboKey = comboOf(held); comboStart = t0;
+  startSide = side;
+  log('Session started' + (side ? ` (standing at ${side})` : ''));
+  playMusic(true);
+  renderState();
+}
+
+function pauseSession() {
+  if (state !== 'running') return;
+  const t = now();
+  finalizeHolds(t);
+  pausedAt = t; state = 'paused';
+  audio.pause();
+  log('Paused', t);
+  renderState();
+}
+
+function resumeSession() {
+  if (state !== 'paused') return;
+  const t = now();
+  pausedTotal += t - pausedAt; state = 'running';
+  for (const id of held) stats[id].holdStart = t;
+  comboKey = comboOf(held); comboStart = t;
+  log('Resumed', t);
+  playMusic(false);
+  renderState();
+}
+
+function stopSession() {
+  if (state !== 'running' && state !== 'paused') return;
+  const t = now();
+  if (state === 'running') { finalizeHolds(t); pausedAt = t; }
+  state = 'ended';
+  log('Session ended', t);
+  fadeOutMusic();
+  renderState();
+  showSummary();
+}
+
+function resetSession() {
+  state = 'idle'; t0 = 0; pausedTotal = 0;
+  audio.pause(); try { audio.currentTime = 0; } catch {}
+  audio.volume = +$('#volume').value;
+  resetData();
+  $('#summary').classList.remove('show');
+  renderState();
+}
+
+$('#btnStart').onclick = () => startSession();
+$('#btnPause').onclick = () => state === 'paused' ? resumeSession() : pauseSession();
+$('#btnStop').onclick = () => stopSession();
+$('#btnReset').onclick = () => resetSession();
+// Drop focus after clicking so the Space pad never "clicks" a button.
+document.addEventListener('click', e => { if (e.target.closest('button')) e.target.closest('button').blur(); });
+
+// ---------------------------------------------------------------------------
+// Music
+// ---------------------------------------------------------------------------
+const audio = new Audio();
+audio.loop = true;
+audio.volume = 0.7;
+let hasSong = false, fadeTimer = null;
+audio.addEventListener('canplay', () => { hasSong = true; });
+audio.addEventListener('error', () => {
+  if (!hasSong) $('#songName').textContent = 'No song yet. Choose a file, or put music.mp3 in this folder.';
+});
+audio.src = 'music.mp3';
+audio.addEventListener('loadedmetadata', () => {
+  if ($('#songName').textContent.startsWith('Looking')) $('#songName').textContent = 'Loaded: music.mp3';
+});
+
+$('#songFile').onchange = e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  audio.src = URL.createObjectURL(f);
+  hasSong = true;
+  $('#songName').textContent = 'Loaded: ' + f.name;
+};
+$('#volume').oninput = e => { clearInterval(fadeTimer); audio.volume = +e.target.value; };
+$('#loop').onchange = e => { audio.loop = e.target.checked; };
+
+function playMusic(fromStart) {
+  if (!hasSong) return;
+  clearInterval(fadeTimer);
+  audio.volume = +$('#volume').value;
+  if (fromStart) { try { audio.currentTime = 0; } catch {} }
+  audio.play().catch(() => {
+    $('#songName').textContent = 'The browser blocked playback. Click anywhere on the page once, then start again.';
+  });
+}
+
+function fadeOutMusic() {
+  clearInterval(fadeTimer);
+  fadeTimer = setInterval(() => {
+    audio.volume = Math.max(0, audio.volume - 0.05);
+    if (audio.volume <= 0) { clearInterval(fadeTimer); audio.pause(); audio.volume = +$('#volume').value; }
+  }, 80);
+}
+
+// ---------------------------------------------------------------------------
+// Voice commands (Web Speech API, works in Chrome and Edge)
+// ---------------------------------------------------------------------------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false, lastCmd = '', lastCmdAt = 0;
+const COMMANDS = {
+  start: 'start', begin: 'start',
+  pause: 'pause', wait: 'pause',
+  resume: 'resume', continue: 'resume',
+  stop: 'stop', end: 'stop', finish: 'stop',
+  reset: 'reset',
+};
+
+function setVoiceStatus(text, cls = 'muted') {
+  const el = $('#voiceStatus'); el.textContent = text; el.className = cls;
+}
+
+function handleSpeech(text) {
+  const words = text.toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean);
+  // Only short phrases count, so lyrics or chatter don't trigger commands.
+  if (!words.length || words.length > 3) return;
+  const cmd = words.map(w => COMMANDS[w]).find(Boolean);
+  if (!cmd) return;
+  const t = now();
+  if (cmd === lastCmd && t - lastCmdAt < 2000) return;   // interim + final results repeat
+  lastCmd = cmd; lastCmdAt = t;
+  ({ start: startSession, pause: pauseSession, resume: resumeSession, stop: stopSession, reset: resetSession })[cmd]();
+  $('#heard').textContent = `Heard “${text}” → ${cmd}`;
+}
+
+function enableVoice() {
+  if (!SR) { setVoiceStatus('Voice is not supported in this browser. Use Chrome or Edge.', 'bad'); return; }
+  if (listening) { listening = false; rec && rec.stop(); setVoiceStatus('Off'); $('#btnVoice').textContent = 'Enable microphone'; return; }
+  rec = new SR();
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.lang = 'en-US';
+  rec.onstart = () => setVoiceStatus('Listening…', 'ok');
+  rec.onresult = e => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const txt = e.results[i][0].transcript.trim();
+      if (!txt) continue;
+      if (!$('#heard').textContent.startsWith('Heard “' + txt)) $('#heard').textContent = '“' + txt + '”';
+      handleSpeech(txt);
+    }
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      listening = false;
+      setVoiceStatus('Microphone blocked. Allow it in the address bar and try again.', 'bad');
+      $('#btnVoice').textContent = 'Enable microphone';
+    } else if (e.error === 'network') {
+      setVoiceStatus('Speech service unreachable (needs internet). Retrying…', 'warn');
+    }
+  };
+  // Chrome ends recognition after silence; restart while voice is on.
+  rec.onend = () => { if (listening) setTimeout(() => { try { rec.start(); } catch {} }, 250); };
+  listening = true;
+  $('#btnVoice').textContent = 'Turn microphone off';
+  try { rec.start(); } catch {}
+}
+$('#btnVoice').onclick = enableVoice;
+if (!SR) setVoiceStatus('Not supported here. Use Chrome or Edge.', 'bad');
+
+// ---------------------------------------------------------------------------
+// Settings and export
+// ---------------------------------------------------------------------------
+$('#filterMs').onchange = e => { filterMs = Math.max(0, +e.target.value || 0); };
+$('#minComboMs').onchange = e => { minComboMs = Math.max(0, +e.target.value || 0); };
+
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const stamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+
+$('#btnJson').onclick = () => {
+  const data = {
+    exportedAt: new Date().toISOString(),
+    sessionState: state,
+    durationMs: Math.round(sessionMs()),
+    startSide,
+    settings: { filterMs, minComboMs },
+    pads: PADS.map(p => ({ id: p.id, name: p.name, key: p.key, ...liveStat(p.id) })),
+    combos: [...combos].map(([keys, c]) => ({ keys, count: c.count, totalMs: Math.round(c.total), longestMs: Math.round(c.longest) })),
+    events,
+  };
+  download(`stretch-session-${stamp()}.json`, JSON.stringify(data, null, 2), 'application/json');
+};
+$('#btnCsv').onclick = () => {
+  const rows = [['time_ms', 'event'], ...events.map(e => [e.ms, '"' + e.text.replace(/"/g, '""') + '"'])];
+  download(`stretch-events-${stamp()}.csv`, rows.map(r => r.join(',')).join('\n'), 'text/csv');
+};
+
+// ---------------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------------
+function liveStat(id) {
+  const s = stats[id];
+  const ongoing = s.holdStart != null && state === 'running' ? now() - s.holdStart : 0;
+  return {
+    presses: s.presses,
+    totalMs: Math.round(s.total + ongoing),
+    longestMs: Math.round(Math.max(s.longest, ongoing)),
+    slips: s.slips,
+  };
+}
+
+function renderLive() {
+  for (const p of PADS) document.querySelector(`.pad[data-pad="${p.id}"]`).classList.toggle('on', raw.has(p.id));
+  const combo = comboOf(new Set(raw.keys()));
+  $('#nowCombo').textContent = combo || 'Nothing pressed';
+  $('#matCombo').textContent = combo;
+  const sideText = side ? `Standing at the ${side}` : 'Standing side: not detected yet';
+  $('#nowSide').textContent = sideText;
+  $('#matSide').textContent = side ? sideText : '';
+}
+
+function renderState() {
+  const pill = $('#statePill');
+  pill.className = 'pill ' + state;
+  pill.textContent = { idle: 'Waiting — step on an end zone or say “start”', running: 'Running', paused: 'Paused — say “resume”', ended: 'Finished' }[state];
+  $('#btnStart').disabled = state === 'running';
+  $('#btnPause').disabled = !(state === 'running' || state === 'paused');
+  $('#btnPause').textContent = state === 'paused' ? 'Resume' : 'Pause';
+  $('#btnStop').disabled = !(state === 'running' || state === 'paused');
+}
+
+function renderTables() {
+  $('#padTable').innerHTML = PADS.map(p => {
+    const s = liveStat(p.id);
+    const wiring = seen.has(p.id) ? '<span class="ok">✓ works</span>' : '<span class="warn">not touched yet</span>';
+    const nowTxt = holdSince.has(p.id) ? `<span class="ok">held ${fmt(now() - holdSince.get(p.id))}</span>` : '<span class="muted">—</span>';
+    return `<tr><td><span class="swatch" style="background:${p.color}"></span>${p.name}</td><td>${p.key}</td><td>${wiring}</td>
+      <td>${s.presses}</td><td>${fmt(s.totalMs)}</td><td>${fmt(s.longestMs)}</td><td>${s.slips}</td><td>${nowTxt}</td></tr>`;
+  }).join('');
+  const list = [...combos].sort((a, b) => b[1].total - a[1].total);
+  $('#comboTable').innerHTML = list.length
+    ? list.map(([k, c]) => `<tr><td>${k}</td><td>${c.count}</td><td>${fmt(c.total)}</td><td>${fmt(c.longest)}</td></tr>`).join('')
+    : '<tr><td colspan="4" class="muted">Start a session, then hold some pads.</td></tr>';
+}
+
+function showSummary() {
+  const per = PADS.map(p => ({ p, ...liveStat(p.id) }));
+  const presses = per.reduce((a, x) => a + x.presses, 0);
+  const slips = per.reduce((a, x) => a + x.slips, 0);
+  const most = per.slice().sort((a, b) => b.totalMs - a.totalMs)[0];
+  const longest = per.slice().sort((a, b) => b.longestMs - a.longestMs)[0];
+  const multi = [...combos].filter(([k]) => k.includes('+')).sort((a, b) => b[1].total - a[1].total);
+  const tile = (label, value) => `<div class="stat"><span class="muted">${label}</span><b>${value}</b></div>`;
+  $('#summaryStats').innerHTML = [
+    tile('Session length', clock(sessionMs())),
+    tile('Started from', startSide || 'not detected'),
+    tile('Pad presses', presses),
+    tile('Most-held pad', most.totalMs ? `${most.p.name} (${fmt(most.totalMs)})` : '—'),
+    tile('Longest single hold', longest.longestMs ? `${longest.p.name} (${fmt(longest.longestMs)})` : '—'),
+    tile('Slips (brief breaks)', slips),
+  ].join('');
+  $('#summaryCombos').innerHTML = multi.length
+    ? '<span class="muted">Top combinations:</span> ' + multi.slice(0, 4).map(([k, c]) => `<code>${k}</code> ${fmt(c.total)}`).join(' &nbsp; ')
+    : '<span class="muted">No multi-pad combinations were held long enough to count.</span>';
+  $('#summary').classList.add('show');
+}
+
+function tick() {
+  $('#clock').textContent = clock(sessionMs());
+  for (const p of PADS) {
+    const el = document.querySelector(`[data-badge="${p.id}"]`);
+    el.textContent = holdSince.has(p.id) ? fmt(now() - holdSince.get(p.id)) : '';
+  }
+}
+setInterval(tick, 100);
+setInterval(renderTables, 250);
+
+resetData();
+renderLive();
+renderState();
+</script>
+</body>
+</html>
